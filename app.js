@@ -58,27 +58,35 @@
     setVal($('#phase'), fmt(st.phase));
   }
   const LIM = { freq: [0, 60e6, 'Frequency must be 0 to 60 MHz'], amp: [0, 20, 'Amplitude must be 0 to 20 Vpp'], offset: [-9.99, 9.99, 'Offset must be −9.99 to 9.99 V'], duty: [0, 100, 'Duty cycle must be 0 to 100 %'] };
-  async function setCh(i, k, v) {
+  // Settings apply strictly in the order they were entered, so a resend can never overwrite a newer value.
+  let chain = Promise.resolve();
+  const inOrder = f => (...a) => { const p = chain.then(() => f(...a)); chain = p.catch(() => {}); return p; };
+  const setCh = inOrder(async (i, k, v, keepUnit) => {
+    const u = $$('.card')[i].querySelector('[data-u]'); if (keepUnit) u.dataset.keep = '1';
+    try { await applyCh(i, k, v); } finally { delete u.dataset.keep; }
+  });
+  const setPhase = inOrder(async v => { if (link) { await link.set(31, Core.enc.phase(v)); await refresh(); } else { st.phase = Core.enc.phase(v) / 10; renderGen(); draw(); } });
+  async function applyCh(i, k, v) {
     if (LIM[k] && !(v >= LIM[k][0] && v <= LIM[k][1])) { renderGen(); throw new Error(LIM[k][2]); }
     if (!link) { st.ch[i][k] = v; renderGen(); draw(); return; }
     if (sweep && sweep.ch === i && k === 'freq') throw new Error('Stop the sweep before changing this frequency');
-    await link.write(REG[k] + i, k === 'wave' ? v : Core.enc[k](v)); await refresh();
+    await link.set(REG[k] + i, k === 'wave' ? v : Core.enc[k](v)); await refresh();
     const off = () => !sweep && Math.abs(st.ch[i][k] - v) > Math.max(1e-9, Math.abs(v) * 1e-6 + { wave: 0, freq: .006, amp: .0006, offset: .006, duty: .06 }[k]);
     if (off()) { await new Promise(r => setTimeout(r, 150)); await refresh(); }
     const got = st.ch[i][k]; if (off()) toast(`The generator set ${k === 'amp' ? 'amplitude' : k} to ${fmt(got, 9)} instead of ${fmt(v, 9)}`);
     if (k === 'wave') await fetchArbs();
   }
-  async function setOn(a, b) { if (link) { await link.write(20, `${+a},${+b}`); await refresh(); } else { st.ch[0].on = a; st.ch[1].on = b; renderGen(); draw(); } }
+  async function setOn(a, b) { if (link) { const ok = await link.set(20, `${+a},${+b}`); await refresh(); if (!ok) throw new Error('The generator did not switch its outputs as asked. Check the front panel.'); } else { st.ch[0].on = a; st.ch[1].on = b; renderGen(); draw(); } }
   const commit = (el, f) => { el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }); el.addEventListener('change', act(async () => { const v = num(el); if (v === null) { renderGen(); throw new Error('Enter a number'); } await f(v); })); };
   $$('.card').forEach((card, i) => {
     const w = card.querySelector('[data-k=wave]'), u = card.querySelector('[data-u]'), fi = card.querySelector('[data-k=freq]'); w.innerHTML = waveOpts();
     w.onchange = act(async () => { const v = +w.value; w.blur(); await setCh(i, 'wave', v); });
     card.querySelector('[data-on]').onclick = act(() => setOn(i ? st.ch[0].on : !st.ch[0].on, i ? !st.ch[1].on : st.ch[1].on));
     // Typing a frequency keeps the chosen unit; only changes made elsewhere pick a new one.
-    commit(fi, async v => { u.dataset.keep = '1'; try { await setCh(i, 'freq', v * u.value); } finally { delete u.dataset.keep; } }); u.onchange = () => { u.blur(); fi.value = fmt(st.ch[i].freq / u.value, 12); u.dataset.f = st.ch[i].freq; };
+    commit(fi, v => setCh(i, 'freq', v * u.value, true)); u.onchange = () => { u.blur(); fi.value = fmt(st.ch[i].freq / u.value, 12); u.dataset.f = st.ch[i].freq; };
     for (const k of ['amp', 'offset', 'duty']) commit(card.querySelector(`[data-k=${k}]`), v => setCh(i, k, v));
   });
-  commit($('#phase'), async v => { if (link) { await link.write(31, Core.enc.phase(v)); await refresh(); } else { st.phase = Core.enc.phase(v) / 10; renderGen(); draw(); } });
+  commit($('#phase'), v => setPhase(v));
   $('#tb').onchange = () => draw();
   $('#offBtn').onclick = act(async () => { if (sweep) sweep.stop = true; await setOn(false, false); toast('Both outputs are off'); });
   $('#saveSet').onclick = () => offer('wave-bench-setup.json', JSON.stringify({ app: 'wave-bench', setup: st }, null, 1));
@@ -88,7 +96,7 @@
     if (!good) throw new Error('That file is not a Wave Bench setup');
     if (sweep) throw new Error('Stop the sweep first');
     await setOn(false, false); for (const i of [0, 1]) for (const k in REG) await setCh(i, k, s.ch[i][k]);
-    if (link) { await link.write(31, Core.enc.phase(s.phase)); await refresh(); } else { st.phase = s.phase; renderGen(); draw(); } toast('Setup loaded. Both outputs are off.');
+    await setPhase(s.phase); toast('Setup loaded. Both outputs are off.');
   });
 
   // ---------- sweep ----------
@@ -102,11 +110,12 @@
     if (sweep) { sweep.stop = true; return; }
     const s = sweepCfg(); if (!s) throw new Error('Use 0.01 Hz to 60 MHz and a time of at least 0.1 s');
     if (logging) throw new Error('Stop logging first');
+    await chain; if (sweep) return;
     const L = link, back = st.ch[s.ch].freq, me = sweep = { ch: s.ch, stop: false, t: 0, cfg: s }; let fin; me.done = new Promise(r => { fin = r; });
     $('#sweepBtn').textContent = 'Stop sweep'; $('#sweepBtn').className = 'stop'; let t0 = performance.now();
     try { while (!me.stop) { let t = (performance.now() - t0) / 1000; if (t >= s.time) { if (s.rep) { t0 += s.time * 1000 * Math.floor(t / s.time); t = (performance.now() - t0) / 1000; } else t = s.time; }
       me.t = t; me.f = Core.sweepFreq(s, t); await L.write(23 + s.ch, `${Math.round(me.f * 100)},0`); draw(); if (t >= s.time) break; await new Promise(r => setTimeout(r, 16)); } }
-    finally { sweep = null; $('#sweepBtn').textContent = 'Start sweep'; $('#sweepBtn').className = 'go'; try { if (link === L) { await L.write(23 + s.ch, Core.enc.freq(back)); await refresh(); } } finally { fin(); } }
+    finally { sweep = null; $('#sweepBtn').textContent = 'Start sweep'; $('#sweepBtn').className = 'go'; try { if (link === L) { const ok = await L.set(23 + s.ch, Core.enc.freq(back)); await refresh(); if (!ok) toast('The original frequency did not come back. Check it on the Generate tab.'); } } finally { fin(); } }
     draw();
   });
 

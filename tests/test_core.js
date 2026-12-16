@@ -20,6 +20,7 @@ t('measure scaling', () => { const m = C.decodeMeasure({ 81: [10000], 82: [10001
   const L = new D.Link(D.simTransport()); assert.equal((await L.read(0))[0][0], 60);
   const c = C.toCodes(C.fromFormula('sin(2*pi*x)')); await Promise.all([L.writeArb(5, c), L.write(21, 105)]); assert.deepEqual(await L.readArb(5), c); assert.equal((await L.read(21))[21][0], 105); n++; console.log('ok link queue and waveform verify');
   const sim = D.simTransport(), real = sim.send; let drop = 1; sim.send = t => drop-- > 0 ? undefined : real(t); assert.equal((await new D.Link(sim).read(0))[0][0], 60); n++; console.log('ok one unanswered read is retried');
+  const z = D.simTransport(), zs = z.send; let lose = 2; z.send = t => { const r = zs(t); if (t.startsWith(':w23') && lose-- > 0) z.reg[23] = '0,0'; return r; }; const ZL = new D.Link(z); assert.equal(await ZL.set(23, '100000,0'), true); assert.equal(z.reg[23], '100000,0'); lose = 99; assert.equal(await ZL.set(23, '100000,0'), false); n++; console.log('ok a write stored as 0 is resent');
   const dead = new D.Link({ send() {}, close() {} }); await assert.rejects(dead.read(0), /did not answer/); n++; console.log('ok silent port times out');
   console.log(`${n} tests passed`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -22,6 +22,13 @@ const Device = (() => {
     // The real unit very occasionally leaves a read unanswered (seen about once in thousands), so try twice.
     async read(reg, n = 1) { const go = () => this.ask(Core.readCmd(reg, n), n, (p, i) => p.kind === 'r' && p.reg === reg + i, 600), r = await go().catch(go), m = {}; for (const p of r) m[p.reg] = p.vals; return m; }
     write(reg, val) { return this.ask(Core.writeCmd(reg, val), 1, p => p.ok, 1500); }
+    // The real unit sometimes answers ":ok" but stores 0 (about 1 in 25 frequency writes spaced 250 ms apart).
+    // Read the register back and resend until it matches. Returns false if it never does.
+    async set(reg, val) {
+      const want = String(val).split(',').map(Number);
+      for (let i = 0; i < 4; i++) { if (i) await new Promise(r => setTimeout(r, 60)); await this.write(reg, val); const got = (await this.read(reg))[reg]; if (want.every((v, j) => v === got[j])) return true; }
+      return false;
+    }
     async readArb(slot) { const [p] = await this.ask(Core.arbReadCmd(slot), 1, p => p.kind === 'b' && p.reg === slot, 5000); if (p.vals.length !== Core.N) throw new Error(`Slot ${slot} returned ${p.vals.length} points instead of 2048`); return p.vals; }
     // Write, then read back and compare every point.
     async writeArb(slot, codes) { await this.ask(Core.arbWriteCmd(slot, codes), 1, p => p.ok, 10000); const back = await this.readArb(slot); let bad = 0; back.forEach((v, i) => { if (v !== codes[i]) bad++; }); if (bad) throw new Error(`Slot ${slot} read back with ${bad} points different`); }
