@@ -1,5 +1,5 @@
 // Offline cache for the home-screen app. Serves from cache, refreshes in the background when online.
-const CACHE = 'wave-bench-7d4d6b7ec8';
+const CACHE = 'wave-bench-8640516dfc';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

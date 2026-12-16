@@ -306,7 +306,8 @@ const Device = (() => {
       });
       const p = this.q.then(run); this.q = p.catch(() => {}); return p;
     }
-    async read(reg, n = 1) { const r = await this.ask(Core.readCmd(reg, n), n, (p, i) => p.kind === 'r' && p.reg === reg + i, 1200), m = {}; for (const p of r) m[p.reg] = p.vals; return m; }
+    // The real unit very occasionally leaves a read unanswered (seen about once in thousands), so try twice.
+    async read(reg, n = 1) { const go = () => this.ask(Core.readCmd(reg, n), n, (p, i) => p.kind === 'r' && p.reg === reg + i, 600), r = await go().catch(go), m = {}; for (const p of r) m[p.reg] = p.vals; return m; }
     write(reg, val) { return this.ask(Core.writeCmd(reg, val), 1, p => p.ok, 1500); }
     async readArb(slot) { const [p] = await this.ask(Core.arbReadCmd(slot), 1, p => p.kind === 'b' && p.reg === slot, 5000); if (p.vals.length !== Core.N) throw new Error(`Slot ${slot} returned ${p.vals.length} points instead of 2048`); return p.vals; }
     // Write, then read back and compare every point.
@@ -404,7 +405,9 @@ if (typeof module !== 'undefined') module.exports = Device;
     if (!link) { st.ch[i][k] = v; renderGen(); draw(); return; }
     if (sweep && sweep.ch === i && k === 'freq') throw new Error('Stop the sweep before changing this frequency');
     await link.write(REG[k] + i, k === 'wave' ? v : Core.enc[k](v)); await refresh();
-    const got = st.ch[i][k]; if (!sweep && Math.abs(got - v) > Math.max(1e-9, Math.abs(v) * 1e-6 + { wave: 0, freq: .006, amp: .0006, offset: .006, duty: .06 }[k])) toast(`The generator set ${k === 'amp' ? 'amplitude' : k} to ${fmt(got, 9)} instead of ${fmt(v, 9)}`);
+    const off = () => !sweep && Math.abs(st.ch[i][k] - v) > Math.max(1e-9, Math.abs(v) * 1e-6 + { wave: 0, freq: .006, amp: .0006, offset: .006, duty: .06 }[k]);
+    if (off()) { await new Promise(r => setTimeout(r, 150)); await refresh(); }
+    const got = st.ch[i][k]; if (off()) toast(`The generator set ${k === 'amp' ? 'amplitude' : k} to ${fmt(got, 9)} instead of ${fmt(v, 9)}`);
     if (k === 'wave') await fetchArbs();
   }
   async function setOn(a, b) { if (link) { await link.write(20, `${+a},${+b}`); await refresh(); } else { st.ch[0].on = a; st.ch[1].on = b; renderGen(); draw(); } }

@@ -19,7 +19,8 @@ const Device = (() => {
       });
       const p = this.q.then(run); this.q = p.catch(() => {}); return p;
     }
-    async read(reg, n = 1) { const r = await this.ask(Core.readCmd(reg, n), n, (p, i) => p.kind === 'r' && p.reg === reg + i, 1200), m = {}; for (const p of r) m[p.reg] = p.vals; return m; }
+    // The real unit very occasionally leaves a read unanswered (seen about once in thousands), so try twice.
+    async read(reg, n = 1) { const go = () => this.ask(Core.readCmd(reg, n), n, (p, i) => p.kind === 'r' && p.reg === reg + i, 600), r = await go().catch(go), m = {}; for (const p of r) m[p.reg] = p.vals; return m; }
     write(reg, val) { return this.ask(Core.writeCmd(reg, val), 1, p => p.ok, 1500); }
     async readArb(slot) { const [p] = await this.ask(Core.arbReadCmd(slot), 1, p => p.kind === 'b' && p.reg === slot, 5000); if (p.vals.length !== Core.N) throw new Error(`Slot ${slot} returned ${p.vals.length} points instead of 2048`); return p.vals; }
     // Write, then read back and compare every point.

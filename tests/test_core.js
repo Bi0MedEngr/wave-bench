@@ -19,6 +19,7 @@ t('measure scaling', () => { const m = C.decodeMeasure({ 81: [10000], 82: [10001
 (async () => {
   const L = new D.Link(D.simTransport()); assert.equal((await L.read(0))[0][0], 60);
   const c = C.toCodes(C.fromFormula('sin(2*pi*x)')); await Promise.all([L.writeArb(5, c), L.write(21, 105)]); assert.deepEqual(await L.readArb(5), c); assert.equal((await L.read(21))[21][0], 105); n++; console.log('ok link queue and waveform verify');
+  const sim = D.simTransport(), real = sim.send; let drop = 1; sim.send = t => drop-- > 0 ? undefined : real(t); assert.equal((await new D.Link(sim).read(0))[0][0], 60); n++; console.log('ok one unanswered read is retried');
   const dead = new D.Link({ send() {}, close() {} }); await assert.rejects(dead.read(0), /did not answer/); n++; console.log('ok silent port times out');
   console.log(`${n} tests passed`);
 })().catch(e => { console.error(e); process.exit(1); });

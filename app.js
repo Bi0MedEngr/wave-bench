@@ -63,7 +63,9 @@
     if (!link) { st.ch[i][k] = v; renderGen(); draw(); return; }
     if (sweep && sweep.ch === i && k === 'freq') throw new Error('Stop the sweep before changing this frequency');
     await link.write(REG[k] + i, k === 'wave' ? v : Core.enc[k](v)); await refresh();
-    const got = st.ch[i][k]; if (!sweep && Math.abs(got - v) > Math.max(1e-9, Math.abs(v) * 1e-6 + { wave: 0, freq: .006, amp: .0006, offset: .006, duty: .06 }[k])) toast(`The generator set ${k === 'amp' ? 'amplitude' : k} to ${fmt(got, 9)} instead of ${fmt(v, 9)}`);
+    const off = () => !sweep && Math.abs(st.ch[i][k] - v) > Math.max(1e-9, Math.abs(v) * 1e-6 + { wave: 0, freq: .006, amp: .0006, offset: .006, duty: .06 }[k]);
+    if (off()) { await new Promise(r => setTimeout(r, 150)); await refresh(); }
+    const got = st.ch[i][k]; if (off()) toast(`The generator set ${k === 'amp' ? 'amplitude' : k} to ${fmt(got, 9)} instead of ${fmt(v, 9)}`);
     if (k === 'wave') await fetchArbs();
   }
   async function setOn(a, b) { if (link) { await link.write(20, `${+a},${+b}`); await refresh(); } else { st.ch[0].on = a; st.ch[1].on = b; renderGen(); draw(); } }
