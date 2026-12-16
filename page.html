@@ -1,0 +1,130 @@
+<title>Wave Bench</title>
+<!--FONTS-->
+<style>
+/* Workbench layout: sheet left, inspector right, stacks on phones. Colors are tokens; dark mode is its own set. */
+:root {
+  --bg: #e9eeec; --panel: #f7f9f8; --paper: #fbfcfb; --ink: #17211e; --ink-2: #4a5955; --ink-3: #7b8985;
+  --line: #d3dcd8; --accent: #1d5fa8; --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --sans: 'IBM Plex Sans', system-ui, sans-serif; --cond: 'IBM Plex Sans Condensed', var(--sans); --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #101614; --panel: #161e1b; --paper: #121a17; --ink: #e3ebe8; --ink-2: #a9b8b3; --ink-3: #74837e; --line: #2a3632; --accent: #6db3f2; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #101614; --panel: #161e1b; --paper: #121a17; --ink: #e3ebe8; --ink-2: #a9b8b3; --ink-3: #74837e; --line: #2a3632; --accent: #6db3f2; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+.app { display: grid; grid-template-columns: minmax(0,1fr) 350px; grid-template-rows: auto 1fr; gap: 12px; height: 100dvh;
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+h1 { font: 600 20px var(--cond); margin: 0 auto 0 0; }
+button, select { font: 500 13px var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--accent); }
+#status { font: 500 13px var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 6px 12px; }
+.sheet { position: relative; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-height: 300px; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow: auto; }
+h2 { font: 600 12px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 14px 0 8px; }
+h2:first-child { margin-top: 0; }
+.field { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; color: var(--ink-2); }
+.inp { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); padding: 0 8px; width: 150px; }
+.inp input { border: 0; background: none; color: var(--ink); font: 14px var(--mono); width: 100%; padding: 6px 0; outline: none; }
+.inp em { font-style: normal; color: var(--ink-3); font-size: 12px; }
+#outputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.stat b { display: block; font: 500 20px var(--mono); }
+.stat span { font-size: 12px; color: var(--ink-3); }
+.note { color: var(--ink-2); font-size: 13px; }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; max-width: calc(100vw - 32px); }
+h1 { margin: 0; }
+.ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; margin-right: 6px; }
+nav { display: flex; gap: 2px; margin: 0 auto 0 10px; }
+nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
+nav button[aria-selected=true] { border-bottom-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.go { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button.stop { background: var(--bad); border-color: var(--bad); color: var(--bg); }
+:root { --c1: #a86400; --c2: #1d5fa8; --bad: #b3261e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c1: #f2b84b; --c2: #6db3f2; --bad: #ff8a80; } }
+#status.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.panel { display: none; } .panel.on { display: block; }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; border-left: 4px solid var(--cc); }
+.card header { display: flex; justify-content: space-between; margin-bottom: 6px; font: 600 15px var(--cond); }
+.card header button { width: 112px; }
+.card header button[aria-pressed=true] { background: var(--cc); border-color: var(--cc); color: var(--bg); }
+.field { display: grid; grid-template-columns: 1fr 190px; color: var(--ink); }
+.field > span:first-child { text-align: right; }
+.field .ctl { display: flex; gap: 6px; width: 190px; }
+.ctl > input, .ctl > select { width: 100%; min-width: 0; height: 32px; }
+.ctl > input { font: 14px var(--mono); color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; }
+.ctl > select { padding: 0 6px; }
+.ctl > input + select, .ctl > em { flex: 0 0 66px; width: 66px; }
+.ctl > em { font-style: normal; align-self: center; }
+textarea { width: 100%; min-height: 84px; resize: vertical; font: 13px/1.5 var(--mono); color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; } .row.one { grid-template-columns: 1fr; }
+.note { color: var(--ink); } .err { color: var(--bad); min-height: 20px; font-size: 13px; margin: 4px 0; }
+#meters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #meters .stat:first-child { grid-column: 1 / -1; } #meters .stat:first-child b { font-size: 27px; }
+.stat span { color: var(--ink); } #outputs .stat b { font-size: 16px; } .stat b { color: var(--accent); }
+#cv.draw { cursor: crosshair; }
+#setupWrap { display: flex; gap: 6px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { .app { grid-template-columns: 1fr; grid-template-rows: auto 55vh auto; height: auto; } nav { order: 5; width: 100%; margin: 0; } nav button { flex: 1; padding: 7px 4px; } }
+</style>
+<div class="app">
+  <header>
+    <h1>Wave Bench</h1>
+    <nav role="tablist"><button data-tab="gen">Generate</button><button data-tab="sweep">Sweep</button><button data-tab="arb">Waveforms</button><button data-tab="count">Counter</button></nav>
+    <span id="status">Not connected</span>
+    <button id="connBtn" class="go"><svg class="ico" viewBox="0 0 16 16"><path d="M6 2v4M10 2v4M4 6h8v2a4 4 0 0 1-8 0zM8 12v3"/></svg><span>Connect</span></button>
+    <button id="simBtn">Simulator</button>
+    <button id="offBtn" disabled><svg class="ico" viewBox="0 0 16 16"><path d="M8 2v6M4.5 4.5a5 5 0 1 0 7 0"/></svg>Both outputs off</button>
+  </header>
+  <div class="sheet"><canvas id="cv" aria-label="Plot"></canvas></div>
+  <aside>
+    <div class="panel" id="p-gen"><section class="card" style="--cc:var(--c1)" data-ch="0"><header>Channel 1<button data-on aria-pressed="false">Output off</button></header>
+<label class="field"><span>Waveform</span><span class="ctl"><select data-k="wave"></select></span></label>
+<label class="field"><span>Frequency</span><span class="ctl"><input data-k="freq" inputmode="decimal"><select data-u aria-label="Frequency unit"><option value="1">Hz</option><option value="1000">kHz</option><option value="1000000">MHz</option></select></span></label>
+<label class="field"><span>Amplitude</span><span class="ctl"><input data-k="amp" inputmode="decimal"><em>Vpp</em></span></label>
+<label class="field"><span>Offset</span><span class="ctl"><input data-k="offset" inputmode="decimal"><em>V</em></span></label>
+<label class="field"><span>Duty cycle</span><span class="ctl"><input data-k="duty" inputmode="decimal"><em>%</em></span></label></section><section class="card" style="--cc:var(--c2)" data-ch="1"><header>Channel 2<button data-on aria-pressed="false">Output off</button></header>
+<label class="field"><span>Waveform</span><span class="ctl"><select data-k="wave"></select></span></label>
+<label class="field"><span>Frequency</span><span class="ctl"><input data-k="freq" inputmode="decimal"><select data-u aria-label="Frequency unit"><option value="1">Hz</option><option value="1000">kHz</option><option value="1000000">MHz</option></select></span></label>
+<label class="field"><span>Amplitude</span><span class="ctl"><input data-k="amp" inputmode="decimal"><em>Vpp</em></span></label>
+<label class="field"><span>Offset</span><span class="ctl"><input data-k="offset" inputmode="decimal"><em>V</em></span></label>
+<label class="field"><span>Duty cycle</span><span class="ctl"><input data-k="duty" inputmode="decimal"><em>%</em></span></label></section>
+      <label class="field"><span>CH2 phase</span><span class="ctl"><input id="phase" type="text" inputmode="decimal" value=""><em>°</em></span></label>
+      <label class="field"><span>Plot shows</span><span class="ctl"><select id="tb"><option value="0">2 cycles of CH1</option><option value="1">2 cycles of CH2</option></select></span></label>
+      <h2>Setups</h2><div class="row"><button id="saveSet"><svg class="ico" viewBox="0 0 16 16"><path d="M3 2h8l3 3v9H3zM5 2v4h5V2M5 14V9h6v5"/></svg>Save setup</button><button id="openSet"><svg class="ico" viewBox="0 0 16 16"><path d="M2 13V3h4l1.5 2H14v8z"/></svg>Open setup</button></div>
+      <p class="note">The plot is calculated from the settings, not measured. Built-in shapes other than sine, square and triangle are approximate.</p></div>
+    <div class="panel" id="p-sweep"><h2>Frequency sweep</h2>
+      <label class="field"><span>Channel</span><span class="ctl"><select id="sCh"><option value="0">Channel 1</option><option value="1">Channel 2</option></select></span></label>
+      <label class="field"><span>Start</span><span class="ctl"><input id="sA" value="100" inputmode="decimal"><select id="sAu"><option value="1">Hz</option><option value="1000">kHz</option><option value="1000000">MHz</option></select></span></label>
+      <label class="field"><span>Stop</span><span class="ctl"><input id="sB" value="100" inputmode="decimal"><select id="sBu"><option value="1">Hz</option><option value="1000" selected>kHz</option><option value="1000000">MHz</option></select></span></label>
+      <label class="field"><span>Time</span><span class="ctl"><input id="sT" type="text" inputmode="decimal" value="10"><em>s</em></span></label>
+      <label class="field"><span>Spacing</span><span class="ctl"><select id="sM"><option value="log">Logarithmic</option><option value="lin">Linear</option></select></span></label>
+      <label class="field"><span>Direction</span><span class="ctl"><select id="sD"><option value="up">Up</option><option value="down">Down</option><option value="both">Up, then down</option></select></span></label>
+      <label class="field"><span>Repeat</span><span class="ctl"><select id="sR"><option value="0">Once</option><option value="1">Until stopped</option></select></span></label>
+      <div class="row one"><button id="sweepBtn" class="go" disabled>Start sweep</button></div>
+      <p class="note">This computer steps the frequency about 40 times a second, so it is a staircase rather than a smooth sweep. Keep this tab visible: browsers slow down hidden tabs. The original frequency comes back at the end.</p></div>
+    <div class="panel" id="p-arb"><h2>Shape</h2>
+      <label class="field"><span>Start from</span><span class="ctl"><select id="pre"></select></span></label>
+      <textarea id="formula" aria-label="Formula" spellcheck="false"></textarea><div class="err" id="ferr"></div>
+      <div class="row"><button id="impBtn"><svg class="ico" viewBox="0 0 16 16"><path d="M8 2v8M5 7l3 3 3-3M2 13h12"/></svg>Import CSV</button><button id="expBtn"><svg class="ico" viewBox="0 0 16 16"><path d="M8 10V2M5 5l3-3 3 3M2 13h12"/></svg>Export CSV</button><button id="normBtn">Fill range</button><button id="smBtn">Smooth</button><button id="invBtn">Invert</button><button id="undoBtn">Undo</button></div>
+      <p class="note">Drag on the plot to draw. In formulas, x runs from 0 to 1 over one cycle and y from −1 to 1. Functions: sin, exp, gauss(x, center, width), if(test, a, b), min, max, mod, rand(x).</p>
+      <h2>Generator memory</h2>
+      <label class="field"><span>Slot</span><span class="ctl"><select id="slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option><option value="6">Slot 6</option><option value="7">Slot 7</option><option value="8">Slot 8</option><option value="9">Slot 9</option><option value="10">Slot 10</option><option value="11">Slot 11</option><option value="12">Slot 12</option><option value="13">Slot 13</option><option value="14">Slot 14</option><option value="15">Slot 15</option><option value="16">Slot 16</option><option value="17">Slot 17</option><option value="18">Slot 18</option><option value="19">Slot 19</option><option value="20">Slot 20</option><option value="21">Slot 21</option><option value="22">Slot 22</option><option value="23">Slot 23</option><option value="24">Slot 24</option><option value="25">Slot 25</option><option value="26">Slot 26</option><option value="27">Slot 27</option><option value="28">Slot 28</option><option value="29">Slot 29</option><option value="30">Slot 30</option><option value="31">Slot 31</option><option value="32">Slot 32</option><option value="33">Slot 33</option><option value="34">Slot 34</option><option value="35">Slot 35</option><option value="36">Slot 36</option><option value="37">Slot 37</option><option value="38">Slot 38</option><option value="39">Slot 39</option><option value="40">Slot 40</option><option value="41">Slot 41</option><option value="42">Slot 42</option><option value="43">Slot 43</option><option value="44">Slot 44</option><option value="45">Slot 45</option><option value="46">Slot 46</option><option value="47">Slot 47</option><option value="48">Slot 48</option><option value="49">Slot 49</option><option value="50">Slot 50</option><option value="51">Slot 51</option><option value="52">Slot 52</option><option value="53">Slot 53</option><option value="54">Slot 54</option><option value="55">Slot 55</option><option value="56">Slot 56</option><option value="57">Slot 57</option><option value="58">Slot 58</option><option value="59">Slot 59</option><option value="60">Slot 60</option></select></span></label>
+      <div class="row"><button id="rdBtn" disabled>Read slot</button><button id="wrBtn" class="go" disabled>Write slot</button><button id="use1" disabled>Use on CH1</button><button id="use2" disabled>Use on CH2</button></div></div>
+    <div class="panel" id="p-count"><h2>Counter input</h2><div id="meters"></div>
+      <h2>Logging</h2>
+      <label class="field"><span>Coupling</span><span class="ctl"><select id="coup"><option value="0">AC (Ext. In)</option><option value="1">DC (Ext. In)</option></select></span></label>
+      <label class="field"><span>Gate time</span><span class="ctl"><input id="gate" type="text" inputmode="decimal" value="1"><em>s</em></span></label>
+      <label class="field"><span>Plot</span><span class="ctl"><select id="qty"><option value="freq">Frequency</option><option value="period">Period</option><option value="high">High time</option><option value="low">Low time</option><option value="duty">Duty cycle</option></select></span></label>
+      <div class="row one"><button id="logBtn" class="go" disabled>Start logging</button></div>
+      <div class="row"><button id="csvBtn" disabled>Export CSV</button><button id="clrBtn" disabled>Clear</button></div>
+      <h2>Statistics</h2><div id="outputs"></div></div>
+  </aside>
+</div>
+<input type="file" id="file" hidden>
+<div id="toast" role="status" hidden></div>
+<!--SCRIPTS-->

@@ -1,0 +1,24 @@
+const assert = require('assert'); const C = global.Core = require('../core.js'), P = require('../presets.js'), D = require('../device.js');
+let n = 0; const t = (name, f) => { f(); n++; console.log('ok', name); }, near = (a, b, e = 1e-9) => assert(Math.abs(a - b) <= e, `${a} vs ${b}`);
+t('register strings', () => { assert.equal(C.readCmd(0), ':r00=0.\n'); assert.equal(C.readCmd(20, 12), ':r20=11.\n'); assert.equal(C.writeCmd(25, C.enc.amp(5)), ':w25=5000.\n'); });
+t('values seen on the real unit', () => { const m = { 20: [1, 1], 21: [4], 22: [0], 23: [1000000, 0], 24: [1000000, 0], 25: [5000], 26: [5000], 27: [1000], 28: [1000], 29: [500], 30: [500], 31: [0] }, s = C.decodeState(m); assert.deepEqual(s.ch[0], { on: true, wave: 4, freq: 10000, amp: 5, offset: 0, duty: 50 }); });
+t('frequency encoding', () => { assert.equal(C.enc.freq(10000), '1000000,0'); assert.equal(C.enc.freq(60e6), '6000000000,0'); assert.equal(C.enc.freq(99e6), '6000000000,0'); assert.equal(C.enc.freq(1.2345), '123450,3'); for (const f of [0.01, 0.000123, 1.2345, 60, 999.99, 12345.678, 1e6, 59999999.99]) near(C.decFreq(C.enc.freq(f).split(',').map(Number)), f, Math.max(1e-8, f > 8e4 ? .005 : 1e-5)); });
+t('offset, phase, duty', () => { assert.equal(C.enc.offset(0), 1000); assert.equal(C.enc.offset(-2.5), 750); assert.equal(C.enc.offset(50), 1999); assert.equal(C.enc.phase(-90), 2700); assert.equal(C.enc.phase(360), 0); assert.equal(C.enc.phase(359.99), 0); assert.equal(C.enc.duty(33.3), 333); });
+t('reply parsing', () => { assert(C.parseLine(':ok\r').ok); assert.deepEqual(C.parseLine(':r23=1000000,0.\r').vals, [1000000, 0]); assert.deepEqual(C.parseLine(':b01=1,2,3,\r').vals, [1, 2, 3]); assert.equal(C.parseLine('garbage'), null); });
+t('code mapping round trip', () => { const c = C.toCodes([-1, 0, 1, 5]); assert.deepEqual(c, [0, 2048, 4095, 4095]); const all = Array.from({ length: 4096 }, (_, i) => i); assert.deepEqual(C.toCodes(C.fromCodes(all)), all); });
+t('arb command guards', () => { assert.throws(() => C.arbWriteCmd(61, Array(2048).fill(0))); assert.throws(() => C.arbWriteCmd(1, Array(2047).fill(0))); assert.throws(() => C.arbWriteCmd(1, Array(2048).fill(4096))); assert(C.arbWriteCmd(1, Array(2048).fill(7)).startsWith(':a01=7,7,')); });
+t('formula precedence', () => { const f = s => C.compile(s)(0.25); near(f('-2^2'), -4); near(f('2^3^2'), 512); near(f('1+2*3-4/2'), 5); near(f('sin(2*pi*x)'), 1); near(f('if(x<0.5,3,4)'), 3); near(f('2^-1'), .5); near(f('mod(-0.25,1)'), .75); near(f('1e-3*1000'), 1); });
+t('formula errors', () => { for (const s of ['', 'sin(', 'foo(x)', '1 2', 'x $ 2', 'if(x,1)', 'constructor(x)']) assert.throws(() => C.compile(s), undefined, s); assert.throws(() => C.fromFormula('1/x')); });
+t('presets are finite and vary', () => { for (const [name, src] of P) { const s = C.stats(C.fromFormula(src)); assert(s.max - s.min > .5, name); } });
+t('biphasic presets are charge balanced', () => { for (const k of [2, 3]) near(C.stats(C.fromFormula(P[k][1])).mean, 0, 1.5e-3); });
+t('CSV', () => { const a = C.parseCSV('time,volts\n0,0\n1,10\n3,10\n4,0\n'); assert.equal(a.duration, 4); const y = C.resample(a.xs, a.ys); near(y[0], 0); near(y[2047], 0); near(y[1024], 10); assert.equal(C.parseCSV('1\n2\n3').duration, null); assert.throws(() => C.parseCSV('a,b\nc,d')); assert.throws(() => C.parseCSV('0,1\n2,1\n1,1')); });
+t('normalize and smooth', () => { const y = C.normalize([2, 4, 6]); assert.deepEqual([...y], [-1, 0, 1]); near(C.stats(C.smooth(C.fromFormula('sin(2*pi*x)'))).mean, 0, 1e-9); });
+t('sweep', () => { const s = { start: 10, stop: 1000, time: 2, dir: 'up', mode: 'log' }; near(C.sweepFreq(s, 1), 100, 1e-9); near(C.sweepFreq({ ...s, mode: 'lin' }, 1), 505); near(C.sweepFreq({ ...s, dir: 'both' }, 1), 1000, 1e-9); near(C.sweepFreq({ ...s, dir: 'down' }, 0), 1000, 1e-9); });
+t('preview volts', () => { const c = { wave: 0, freq: 1000, amp: 4, offset: 1, duty: 50 }; near(C.volts(c, .25e-3, 0), 3); near(C.volts(c, 0, 90), 3); });
+t('measure scaling', () => { const m = C.decodeMeasure({ 81: [10000], 82: [1000123], 83: [25000], 84: [75000], 85: [100000], 86: [250] }); near(m.freq, 1000.123); near(m.period, 1000); near(m.duty, 25); });
+(async () => {
+  const L = new D.Link(D.simTransport()); assert.equal((await L.read(0))[0][0], 60);
+  const c = C.toCodes(C.fromFormula('sin(2*pi*x)')); await Promise.all([L.writeArb(5, c), L.write(21, 105)]); assert.deepEqual(await L.readArb(5), c); assert.equal((await L.read(21))[21][0], 105); n++; console.log('ok link queue and waveform verify');
+  const dead = new D.Link({ send() {}, close() {} }); await assert.rejects(dead.read(0), /did not answer/); n++; console.log('ok silent port times out');
+  console.log(`${n} tests passed`);
+})().catch(e => { console.error(e); process.exit(1); });
